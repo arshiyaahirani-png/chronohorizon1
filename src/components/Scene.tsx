@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BODIES, CelestialBody, orbitAngularSpeed } from '../data/bodies';
 import { buildBodyVisuals, glowSpriteTexture, ringTexture } from '../three/textures';
 import { buildWellContours } from '../three/wellContours';
+import { setChronoBridge } from '../three/chronoBridge';
 
 interface SceneProps {
   selected: string | null;
@@ -304,6 +305,34 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     controls.minDistance = 2;
     controls.maxDistance = 500;
 
+    setChronoBridge({
+      getScreenBodies: () =>
+        BODIES.map((b) => {
+          tmp.copy(groups[b.id].position);
+          tmp.project(camera);
+          const behind = tmp.z > 1;
+          const sx = (tmp.x * 0.5 + 0.5) * window.innerWidth;
+          const sy = (-tmp.y * 0.5 + 0.5) * window.innerHeight;
+          const dist = camera.position.distanceTo(groups[b.id].position);
+          const r = (b.displayRadius / Math.max(0.1, dist)) * (window.innerHeight / (2 * Math.tan(((camera.fov / 2) * Math.PI) / 180)));
+          return { id: b.id, name: b.name, x: sx, y: sy, r, visible: !behind };
+        }),
+      orbit: (dx, dy) => {
+        const offset = camera.position.clone().sub(controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta -= dx;
+        sph.phi = Math.min(Math.PI - 0.05, Math.max(0.05, sph.phi - dy));
+        camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(sph));
+      },
+      zoom: (d) => {
+        const offset = camera.position.clone().sub(controls.target);
+        const len = Math.max(2, Math.min(500, offset.length() * (1 - d * 0.15)));
+        camera.position.copy(controls.target).addScaledVector(offset.normalize(), len);
+      },
+      select: (id) => onSelectRef.current(id),
+      resetView: () => onSelectRef.current(null),
+    });
+
     /* ----- camera transitions + follow ----- */
     const camAnim = { active: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 1.5 };
     const tgtAnim = { active: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 1.5 };
@@ -483,6 +512,7 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     animate();
 
     return () => {
+      setChronoBridge(null);
       window.removeEventListener('resize', onResize);
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointerup', onPointerUp);

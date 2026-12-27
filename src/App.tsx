@@ -3,8 +3,9 @@ import Scene from './components/Scene';
 import SelectorBar from './components/SelectorBar';
 import TelemetryPanel from './components/TelemetryPanel';
 import DilationLab from './components/DilationLab';
+import HandControl from './components/HandControl';
+import { Camera, Magnet, Orbit } from 'lucide-react';
 import { BODIES } from './data/bodies';
-import { Magnet, Orbit } from 'lucide-react';
 
 export default function App() {
   const [selected, setSelected] = useState<string | null>(null);
@@ -12,6 +13,7 @@ export default function App() {
   const [showWell, setShowWell] = useState(true);
   const [orbitsPlaying, setOrbitsPlaying] = useState(true);
   const [probeDistance, setProbeDistance] = useState(4);
+  const [handControl, setHandControl] = useState(false);
 
   const body = BODIES.find((b) => b.id === selected) ?? null;
 
@@ -79,12 +81,26 @@ export default function App() {
           <Orbit size={13} />
           Orbit Motion: {orbitsPlaying ? 'On' : 'Off'}
         </button>
+        <button
+          onClick={() => setHandControl((v) => !v)}
+          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-wide backdrop-blur-xl transition-all duration-200 ${
+            handControl
+              ? 'border-amber-400/50 bg-amber-500/20 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
+              : 'border-white/10 bg-black/50 text-slate-400 hover:text-white'
+          }`}
+          aria-pressed={handControl}
+        >
+          <Camera size={13} />
+          Hand Control: {handControl ? 'On' : 'Off'}
+        </button>
       </div>
 
       {body && <TelemetryPanel body={body} onClose={() => handleReset()} />}
       {body && <DilationLab body={body} probeDistance={probeDistance} onProbeDistanceChange={setProbeDistance} />}
 
       <SelectorBar selected={selected} onSelect={handleSelect} onReset={handleReset} />
+
+      {handControl && <HandControl enabled onClose={() => setHandControl(false)} />}
     </div>
   );
 }
