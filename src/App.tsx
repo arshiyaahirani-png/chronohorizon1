@@ -4,10 +4,12 @@ import SelectorBar from './components/SelectorBar';
 import TelemetryPanel from './components/TelemetryPanel';
 import DilationLab from './components/DilationLab';
 import HandControl from './components/HandControl';
-import { Camera, Magnet, Orbit } from 'lucide-react';
+import BlackHoleLab from './components/BlackHoleLab';
+import { Camera, Magnet, Orbit, Telescope } from 'lucide-react';
 import { BODIES } from './data/bodies';
 
 export default function App() {
+  const [mode, setMode] = useState<'solar' | 'lab'>('solar');
   const [selected, setSelected] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [showWell, setShowWell] = useState(true);
@@ -25,6 +27,14 @@ export default function App() {
     setSelected(null);
     setResetSignal((s) => s + 1);
   }, []);
+
+  if (mode === 'lab') {
+    return (
+      <div className="relative h-screen w-screen overflow-hidden bg-[#050814] font-sans text-slate-200">
+        <BlackHoleLab onExit={() => setMode('solar')} />
+      </div>
+    );
+  }
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#02030a] font-sans text-slate-200">
@@ -92,6 +102,13 @@ export default function App() {
         >
           <Camera size={13} />
           Hand Control: {handControl ? 'On' : 'Off'}
+        </button>
+        <button
+          onClick={() => setMode('lab')}
+          className="flex items-center gap-2 rounded-full border border-orange-400/50 bg-orange-500/20 px-3 py-1.5 text-[11px] font-medium tracking-wide text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)] backdrop-blur-xl transition-all duration-200 hover:bg-orange-500/30"
+        >
+          <Telescope size={13} />
+          Black Hole Lab
         </button>
       </div>
 
