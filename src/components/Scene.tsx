@@ -14,6 +14,7 @@ interface SceneProps {
   orbitsPlaying: boolean;
   /** Probe distance from the selected body's center, in body radii. */
   probeDistance: number;
+  collapseByBody: Record<string, number>;
 }
 
 /* ---------------- Starfield ---------------- */
@@ -50,7 +51,15 @@ function buildStarfield(scene: THREE.Scene) {
 
 /* ---------------- Component ---------------- */
 
-export default function Scene({ selected, onSelect, resetSignal, showWell, orbitsPlaying, probeDistance }: SceneProps) {
+export default function Scene({
+  selected,
+  onSelect,
+  resetSignal,
+  showWell,
+  orbitsPlaying,
+  probeDistance,
+  collapseByBody,
+}: SceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelsHostRef = useRef<HTMLDivElement>(null);
   const cameraApiRef = useRef<{ focus: (id: string | null) => void } | null>(null);
@@ -62,6 +71,8 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
   orbitsPlayingRef.current = orbitsPlaying;
   const probeDistanceRef = useRef(probeDistance);
   probeDistanceRef.current = probeDistance;
+  const collapseByBodyRef = useRef(collapseByBody);
+  collapseByBodyRef.current = collapseByBody;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
 
@@ -105,6 +116,17 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     const bodyMeshes: Record<string, THREE.Mesh> = {};
     const groups: Record<string, THREE.Group> = {};
     const orbitAngles: Record<string, number> = {};
+    const collapseEffects: Record<
+      string,
+      {
+        rim: THREE.ShaderMaterial;
+        light: THREE.PointLight;
+        disk: THREE.Mesh;
+        diskMaterial: THREE.MeshBasicMaterial;
+        photonRing: THREE.Mesh;
+        photonMaterial: THREE.MeshBasicMaterial;
+      }
+    > = {};
     const animators: Array<(t: number) => void> = [];
     const disposables: Array<{ dispose: () => void }> = [];
 
@@ -219,22 +241,76 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
       }
 
       if (b.luminous) {
-        const glowTex = glowSpriteTexture(b.glowColor ?? '#ffcc88');
-        disposables.push(glowTex);
-        const sprite = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: glowTex,
-            transparent: true,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            opacity: 0.85,
-          })
-        );
-        sprite.scale.setScalar(b.displayRadius * 5.2);
-        group.add(sprite);
+        const rimGeometry = new THREE.SphereGeometry(b.displayRadius * 1.18, 48, 48);
+        const rimMaterial = new THREE.ShaderMaterial({
+          uniforms: {
+            glowColor: { value: new THREE.Color(b.glowColor ?? '#ffcc88') },
+            rimOpacity: { value: 1 },
+          },
+          vertexShader: `
+            varying vec3 vNormal;
+            varying vec3 vViewPosition;
+            void main() {
+              vNormal = normalize(normalMatrix * normal);
+              vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+              vViewPosition = -viewPosition.xyz;
+              gl_Position = projectionMatrix * viewPosition;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 glowColor;
+            uniform float rimOpacity;
+            varying vec3 vNormal;
+            varying vec3 vViewPosition;
+            void main() {
+              float rim = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 2.2);
+              gl_FragColor = vec4(glowColor, rim * 0.8 * rimOpacity);
+            }
+          `,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.FrontSide,
+          toneMapped: false,
+        });
+        const rimGlow = new THREE.Mesh(rimGeometry, rimMaterial);
+        group.add(rimGlow);
+        disposables.push(rimGeometry, rimMaterial);
 
         const light = new THREE.PointLight(new THREE.Color(b.glowColor ?? '#ffcc88'), 2.4, 260, 1.6);
         group.add(light);
+
+        const diskMaterial = new THREE.MeshBasicMaterial({
+          color: b.glowColor ?? '#ff9d55',
+          transparent: true,
+          opacity: 0,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const disk = new THREE.Mesh(
+          new THREE.TorusGeometry(b.displayRadius * 1.65, b.displayRadius * 0.11, 12, 96),
+          diskMaterial,
+        );
+        disk.rotation.x = Math.PI / 2 - 0.35;
+        disk.rotation.z = 0.14;
+        group.add(disk);
+
+        const photonMaterial = new THREE.MeshBasicMaterial({
+          color: '#ffe6ad',
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        const photonRing = new THREE.Mesh(
+          new THREE.TorusGeometry(b.displayRadius * 1.18, b.displayRadius * 0.035, 10, 96),
+          photonMaterial,
+        );
+        photonRing.rotation.x = Math.PI / 2 - 0.35;
+        group.add(photonRing);
+        collapseEffects[b.id] = { rim: rimMaterial, light, disk, diskMaterial, photonRing, photonMaterial };
+        disposables.push(disk.geometry, diskMaterial, photonRing.geometry, photonMaterial);
       }
 
       if (visuals.starAnim) {
@@ -291,7 +367,7 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
       const el = document.createElement('div');
       el.className =
         'pointer-events-auto cursor-pointer select-none px-2 py-0.5 text-[10px] font-medium tracking-[0.18em] uppercase text-cyan-100/85 bg-black/40 border border-cyan-400/25 rounded backdrop-blur-sm transition-colors duration-200 hover:bg-cyan-500/25 hover:border-cyan-300/70 hover:text-white';
-      el.style.cssText += 'transform:translate(-50%,-150%);text-shadow:0 0 8px rgba(0,255,255,0.45);';
+      el.style.cssText += 'position:absolute;transform:translate(-50%,-150%);text-shadow:0 0 8px rgba(0,255,255,0.45);';
       el.textContent = b.name;
       el.dataset.bodyId = b.id;
       labelsHost.appendChild(el);
@@ -299,9 +375,13 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     });
 
     /* ----- controls ----- */
-    const controls = new OrbitControls(camera, renderer.domElement);
+    const dom = renderer.domElement;
+    const controls = new OrbitControls(camera, dom);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
+    controls.dampingFactor = 0.07;
+    controls.enableZoom = true;
+    controls.minPolarAngle = 0.08;
+    controls.maxPolarAngle = Math.PI - 0.08;
     controls.minDistance = 2;
     controls.maxDistance = 500;
 
@@ -336,6 +416,15 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     /* ----- camera transitions + follow ----- */
     const camAnim = { active: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 1.5 };
     const tgtAnim = { active: false, from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 1.5 };
+    const cancelCameraAnimation = () => {
+      camAnim.active = false;
+      tgtAnim.active = false;
+    };
+    const onUserCameraInput = () => cancelCameraAnimation();
+    controls.addEventListener('start', onUserCameraInput);
+    dom.addEventListener('pointerdown', onUserCameraInput);
+    dom.addEventListener('wheel', onUserCameraInput, { passive: true });
+    dom.addEventListener('touchstart', onUserCameraInput, { passive: true });
     const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
     const lastFocusPos = new THREE.Vector3();
     let hasLastFocus = false;
@@ -370,7 +459,6 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
     let hovered: string | null = null;
-    const dom = renderer.domElement;
 
     function pick(ev: PointerEvent): string | null {
       const rect = dom.getBoundingClientRect();
@@ -439,8 +527,26 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
         const sel = selectedRef.current === b.id;
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (b.luminous) {
-          const target = sel ? 2.2 : 1.4;
+          const collapse = THREE.MathUtils.clamp(collapseByBodyRef.current[b.id] ?? 0, 0, 100) / 100;
+          const luminosity = Math.max(0, 1 - collapse);
+          const target = (sel ? 2.2 : 1.4) * luminosity;
+          mesh.scale.setScalar(1 - collapse * 0.62);
+          mat.color.setScalar(1 - collapse * 0.96);
           mat.emissiveIntensity += (target - mat.emissiveIntensity) * Math.min(1, dt * 4);
+
+          const effects = collapseEffects[b.id];
+          if (effects) {
+            effects.rim.uniforms.rimOpacity.value = luminosity;
+            effects.light.intensity = 2.4 * luminosity;
+            const diskStrength = THREE.MathUtils.clamp((collapse - 0.2) / 0.8, 0, 1);
+            const photonStrength = THREE.MathUtils.clamp((collapse - 0.56) / 0.44, 0, 1);
+            effects.diskMaterial.opacity = diskStrength * 0.78;
+            effects.photonMaterial.opacity = photonStrength * 0.92;
+            effects.disk.visible = diskStrength > 0;
+            effects.photonRing.visible = photonStrength > 0;
+            effects.disk.rotation.y += dt * 0.08;
+            effects.photonRing.rotation.y -= dt * 0.035;
+          }
         }
       });
 
@@ -517,6 +623,10 @@ export default function Scene({ selected, onSelect, resetSignal, showWell, orbit
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('pointerup', onPointerUp);
       dom.removeEventListener('pointermove', onPointerMove);
+      dom.removeEventListener('pointerdown', onUserCameraInput);
+      dom.removeEventListener('wheel', onUserCameraInput);
+      dom.removeEventListener('touchstart', onUserCameraInput);
+      controls.removeEventListener('start', onUserCameraInput);
       labelEls.forEach((el) => el.remove());
       disposables.forEach((d) => d.dispose());
       controls.dispose();

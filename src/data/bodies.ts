@@ -1,3 +1,5 @@
+import { G, gravitationalTimeDilation, schwarzschildRadiusM } from '../physics/schwarzschild';
+
 export type SurfaceType =
   | 'star'
   | 'mercury'
@@ -39,11 +41,9 @@ export interface CelestialBody {
   description: string;
 }
 
-const G = 6.674e-11; // m^3 kg^-1 s^-2
-const C = 299792458; // m/s
 export const EARTH_MASS = 5.972e24;
 export const EARTH_RADIUS = 6.371e6;
-export const EARTH_RS = 0.00887;
+export const EARTH_RS = schwarzschildRadiusM(EARTH_MASS);
 export const EARTH_G = (G * EARTH_MASS) / (EARTH_RADIUS * EARTH_RADIUS);
 
 export function surfaceGravity(massKg: number, radiusM: number): number {
@@ -68,8 +68,7 @@ export function redshift(rsM: number, rM: number): number {
 
 /** Clock speed on the surface relative to a far-away observer (kept for telemetry). */
 export function localClockSpeed(massKg: number, radiusM: number): number {
-  const r_s = (2 * G * massKg) / (C * C);
-  return dilationFactor(r_s, radiusM);
+  return gravitationalTimeDilation(massKg, radiusM).factor;
 }
 
 export const BODIES: CelestialBody[] = [

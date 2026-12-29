@@ -5,17 +5,31 @@ import TelemetryPanel from './components/TelemetryPanel';
 import DilationLab from './components/DilationLab';
 import HandControl from './components/HandControl';
 import BlackHoleLab from './components/BlackHoleLab';
-import { Camera, Magnet, Orbit, Telescope } from 'lucide-react';
+import IntroModal, { INTRO_DISMISSED_KEY } from './components/IntroModal';
+import PhysicsInfo from './components/PhysicsInfo';
+import { CircleHelp, Magnet, Orbit, Telescope } from 'lucide-react';
 import { BODIES } from './data/bodies';
+import { HandGestureProvider } from './hooks/useHandGestureCamera.tsx';
 
 export default function App() {
+  return (
+    <HandGestureProvider>
+      <AppContent />
+    </HandGestureProvider>
+  );
+}
+
+function AppContent() {
   const [mode, setMode] = useState<'solar' | 'lab'>('solar');
+  const [introOpen, setIntroOpen] = useState(
+    () => window.localStorage.getItem(INTRO_DISMISSED_KEY) !== 'true',
+  );
   const [selected, setSelected] = useState<string | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [showWell, setShowWell] = useState(true);
   const [orbitsPlaying, setOrbitsPlaying] = useState(true);
   const [probeDistance, setProbeDistance] = useState(4);
-  const [handControl, setHandControl] = useState(false);
+  const [collapseByBody, setCollapseByBody] = useState<Record<string, number>>({});
 
   const body = BODIES.find((b) => b.id === selected) ?? null;
 
@@ -31,7 +45,9 @@ export default function App() {
   if (mode === 'lab') {
     return (
       <div className="relative h-screen w-screen overflow-hidden bg-[#050814] font-sans text-slate-200">
-        <BlackHoleLab onExit={() => setMode('solar')} />
+        <BlackHoleLab onExit={() => setMode('solar')} onOpenIntro={() => setIntroOpen(true)} />
+        <HandControl />
+        <IntroModal open={introOpen} onClose={() => setIntroOpen(false)} />
       </div>
     );
   }
@@ -45,6 +61,7 @@ export default function App() {
         showWell={showWell}
         orbitsPlaying={orbitsPlaying}
         probeDistance={probeDistance}
+        collapseByBody={collapseByBody}
       />
 
       {/* top title overlay */}
@@ -71,7 +88,7 @@ export default function App() {
           onClick={() => setShowWell((v) => !v)}
           className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-wide backdrop-blur-xl transition-all duration-200 ${
             showWell
-              ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-100 shadow-[0_0_16px_rgba(34,211,238,0.25)]'
+              ? 'border-white/15 bg-white/10 text-cyan-100'
               : 'border-white/10 bg-black/50 text-slate-400 hover:text-white'
           }`}
           aria-pressed={showWell}
@@ -83,7 +100,7 @@ export default function App() {
           onClick={() => setOrbitsPlaying((v) => !v)}
           className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-wide backdrop-blur-xl transition-all duration-200 ${
             orbitsPlaying
-              ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100 shadow-[0_0_16px_rgba(52,211,153,0.25)]'
+              ? 'border-white/15 bg-white/10 text-emerald-100'
               : 'border-white/10 bg-black/50 text-slate-400 hover:text-white'
           }`}
           aria-pressed={orbitsPlaying}
@@ -92,32 +109,38 @@ export default function App() {
           Orbit Motion: {orbitsPlaying ? 'On' : 'Off'}
         </button>
         <button
-          onClick={() => setHandControl((v) => !v)}
-          className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium tracking-wide backdrop-blur-xl transition-all duration-200 ${
-            handControl
-              ? 'border-amber-400/50 bg-amber-500/20 text-amber-100 shadow-[0_0_16px_rgba(251,191,36,0.25)]'
-              : 'border-white/10 bg-black/50 text-slate-400 hover:text-white'
-          }`}
-          aria-pressed={handControl}
-        >
-          <Camera size={13} />
-          Hand Control: {handControl ? 'On' : 'Off'}
-        </button>
-        <button
           onClick={() => setMode('lab')}
-          className="flex items-center gap-2 rounded-full border border-orange-400/50 bg-orange-500/20 px-3 py-1.5 text-[11px] font-medium tracking-wide text-orange-100 shadow-[0_0_16px_rgba(251,146,60,0.25)] backdrop-blur-xl transition-all duration-200 hover:bg-orange-500/30"
+          className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-[11px] font-medium tracking-wide text-orange-100 backdrop-blur-xl transition-all duration-200 hover:bg-white/10"
         >
           <Telescope size={13} />
           Black Hole Lab
         </button>
+        <button
+          onClick={() => setIntroOpen(true)}
+          className="flex items-center gap-2 rounded-full border border-white/10 bg-black/50 px-3 py-1.5 text-[11px] font-medium tracking-wide text-slate-200 backdrop-blur-xl transition-colors hover:bg-white/10"
+        >
+          <CircleHelp size={13} />
+          Quick Guide
+        </button>
+        <PhysicsInfo />
       </div>
 
-      {body && <TelemetryPanel body={body} onClose={() => handleReset()} />}
+      {body && (
+        <TelemetryPanel
+          body={body}
+          collapseProgress={collapseByBody[body.id] ?? 0}
+          onCollapseChange={(progress) =>
+            setCollapseByBody((current) => ({ ...current, [body.id]: progress }))
+          }
+          onClose={() => handleReset()}
+        />
+      )}
       {body && <DilationLab body={body} probeDistance={probeDistance} onProbeDistanceChange={setProbeDistance} />}
 
       <SelectorBar selected={selected} onSelect={handleSelect} onReset={handleReset} />
 
-      {handControl && <HandControl enabled onClose={() => setHandControl(false)} />}
+      <HandControl />
+      <IntroModal open={introOpen} onClose={() => setIntroOpen(false)} />
     </div>
   );
 }

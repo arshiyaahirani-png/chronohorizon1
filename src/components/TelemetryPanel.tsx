@@ -15,6 +15,8 @@ import { Gauge, Rocket, Hourglass, Scale, Ruler, X } from 'lucide-react';
 
 interface Props {
   body: CelestialBody;
+  collapseProgress: number;
+  onCollapseChange: (progress: number) => void;
   onClose: () => void;
 }
 
@@ -30,16 +32,24 @@ function Row({ icon: Icon, label, value, accent }: { icon: typeof Gauge; label: 
   );
 }
 
-export default function TelemetryPanel({ body, onClose }: Props) {
+export default function TelemetryPanel({ body, collapseProgress, onCollapseChange, onClose }: Props) {
   const g = surfaceGravity(body.massKg, body.radiusM);
   const v = escapeVelocity(body.massKg, body.radiusM);
   const clock = localClockSpeed(body.massKg, body.radiusM);
   const earthClock = localClockSpeed(EARTH_MASS, EARTH_RADIUS);
   const slowerPct = Math.abs((earthClock - clock) * 100);
+  const collapseStage = collapseProgress < 25
+    ? 'Main Sequence'
+    : collapseProgress < 50
+      ? 'Red Giant'
+      : collapseProgress < 75
+        ? 'Core Collapse'
+        : 'Event Horizon';
 
   return (
     <div
-      className="absolute right-3 top-3 z-20 w-[330px] max-w-[calc(100vw-24px)] rounded-xl border border-cyan-400/25 bg-black/65 backdrop-blur-xl shadow-[0_0_40px_rgba(34,211,238,0.12)] overflow-hidden"
+      data-hud-interactive="true"
+      className="absolute right-3 top-3 z-20 max-h-[calc(100vh-160px)] w-[330px] max-w-[calc(50vw-24px)] overflow-y-auto overflow-x-hidden rounded-xl border border-cyan-400/25 bg-black/65 backdrop-blur-xl shadow-[0_0_40px_rgba(34,211,238,0.12)]"
       role="dialog"
       aria-label={`${body.name} telemetry`}
     >
@@ -59,6 +69,30 @@ export default function TelemetryPanel({ body, onClose }: Props) {
       </div>
 
       <p className="px-4 pb-3 text-xs leading-relaxed text-slate-400">{body.description}</p>
+
+      {body.luminous && (
+        <section className="mx-4 mb-4 rounded-lg border border-orange-400/20 bg-orange-500/10 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-orange-200">Stellar Collapse</span>
+            <span className="font-mono text-[10px] text-orange-100">{collapseStage}</span>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={collapseProgress}
+            onChange={(event) => onCollapseChange(Number(event.target.value))}
+            className="mt-2 w-full accent-orange-400"
+            aria-label={`Collapse ${body.name} into a black hole`}
+          />
+          <div className="flex justify-between font-mono text-[9px] text-slate-500">
+            <span>STAR</span>
+            <span>{collapseProgress}%</span>
+            <span>BLACK HOLE</span>
+          </div>
+        </section>
+      )}
 
       <div className="px-4 pb-4">
         <Row icon={Scale} label="Mass" value={formatMass(body.massKg)} />

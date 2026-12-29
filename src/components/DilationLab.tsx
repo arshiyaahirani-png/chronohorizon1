@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Satellite, Clock, Timer, Gauge } from 'lucide-react';
+import { Play, Pause, RotateCcw, Satellite, Clock, Timer, Gauge, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   CelestialBody,
-  dilationFactor,
-  redshift,
   formatLag,
   formatElapsed,
   EARTH_MASS,
   EARTH_RADIUS,
 } from '../data/bodies';
+import { gravitationalTimeDilation, schwarzschildRadiusM } from '../physics/schwarzschild';
+import { STAR_PRESETS, type StarPresetId } from '../physics/stars';
+import HorizonTelemetryCard from './HorizonTelemetryCard';
 
 interface Props {
   body: CelestialBody | null;
@@ -35,18 +36,40 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [probeTime, setProbeTime] = useState(0);
+  const [farTime, setFarTime] = useState(0);
   const [refTimes, setRefTimes] = useState<Record<string, number>>({ earth: 0, jupiter: 0 });
+  const [selectedPresetId, setSelectedPresetId] = useState<StarPresetId | null>(null);
+  const [probeRadiusInSchwarzschild, setProbeRadiusInSchwarzschild] = useState(1.2);
+  const [expanded, setExpanded] = useState(false);
   const rafRef = useRef<number>();
   const lastRef = useRef<number>();
 
-  const probeFactor = body ? dilationFactor(body.rsM, body.radiusM * probeDistance) : 1;
-  const z = body ? redshift(body.rsM, body.radiusM * probeDistance) : 0;
+  const selectedPreset = selectedPresetId
+    ? STAR_PRESETS.find((preset) => preset.id === selectedPresetId) ?? null
+    : null;
+  const physicsMassKg = selectedPreset?.massKg ?? body?.massKg ?? 0;
+  const physicsRadiusM = selectedPreset?.radiusM ?? body?.radiusM ?? 0;
+  const physicsSchwarzschildRadiusM = schwarzschildRadiusM(physicsMassKg);
+  const probeRadiusM = selectedPreset
+    ? physicsSchwarzschildRadiusM * probeRadiusInSchwarzschild
+    : physicsRadiusM * probeDistance;
+  const probePhysics = body
+    ? gravitationalTimeDilation(physicsMassKg, probeRadiusM)
+    : null;
+  const probeFactor = probePhysics?.factor ?? 1;
+  const z = probeFactor === 0 ? Number.POSITIVE_INFINITY : 1 / probeFactor - 1;
 
-  // reset clocks when the body or distance changes
+  // Reset elapsed clocks when the physical model or probe radius changes.
+  useEffect(() => {
+    setSelectedPresetId(null);
+    setProbeRadiusInSchwarzschild(1.2);
+  }, [body?.id]);
+
   useEffect(() => {
     setProbeTime(0);
+    setFarTime(0);
     setRefTimes({ earth: 0, jupiter: 0 });
-  }, [body?.id, probeDistance]);
+  }, [body?.id, probeDistance, selectedPresetId, probeRadiusInSchwarzschild]);
 
   useEffect(() => {
     if (!playing) return;
@@ -58,12 +81,13 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
       setRefTimes((prev) => {
         const next = { ...prev };
         for (const rc of REF_CLOCKS) {
-          const f = dilationFactor(rc.id === 'earth' ? 0.00887 : 2.82, rc.radiusM);
+          const f = gravitationalTimeDilation(rc.massKg, rc.radiusM).factor;
           next[rc.id] = (next[rc.id] ?? 0) + dt * speed * f;
         }
         return next;
       });
       setProbeTime((t) => t + dt * speed * probeFactor);
+      setFarTime((t) => t + dt * speed);
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
@@ -75,9 +99,31 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
   if (!body) return null;
 
   const lag = refTimes.earth - probeTime;
+  const physicsModelName = selectedPreset?.name ?? body.name;
+  const radiusSliderValue = selectedPreset ? probeRadiusInSchwarzschild : probeDistance;
+  const radiusSliderMin = selectedPreset ? 0.5 : 1.2;
+  const radiusSliderLabel = selectedPreset ? 'Probe Radius / rₛ' : 'Probe Distance';
+
+  const selectPreset = (id: StarPresetId | null) => {
+    setSelectedPresetId(id);
+    setProbeRadiusInSchwarzschild(1.2);
+  };
 
   return (
-    <div className="absolute left-3 bottom-20 z-20 w-[330px] max-w-[calc(100vw-24px)] rounded-xl border border-cyan-400/25 bg-black/65 backdrop-blur-xl shadow-[0_0_40px_rgba(34,211,238,0.12)] overflow-hidden sm:left-6">
+    <div data-hud-interactive="true" className="absolute left-3 bottom-20 z-20 w-[330px] max-w-[calc(50vw-24px)] sm:left-6">
+      {!expanded ? (
+        <button
+          onClick={() => setExpanded(true)}
+          aria-expanded={false}
+          className="pointer-events-auto flex max-w-full items-center gap-2 rounded-full border border-cyan-400/25 bg-black/75 px-3 py-2 text-[10px] font-semibold text-slate-200 shadow-lg backdrop-blur-xl"
+        >
+          <Timer size={13} className="shrink-0 text-cyan-300" />
+          <span className="truncate">Dilation Lab · {physicsModelName}</span>
+          <span className="shrink-0 font-mono text-cyan-300">{probeFactor.toFixed(6)}×</span>
+          <ChevronUp size={12} className="shrink-0" />
+        </button>
+      ) : (
+      <div className="max-h-[calc(100vh-112px)] w-full overflow-x-hidden overflow-y-auto rounded-xl border border-cyan-400/25 bg-black/75 shadow-[0_0_40px_rgba(34,211,238,0.12)] backdrop-blur-xl">
       <div className="h-px w-full bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent" />
       <div className="flex items-center justify-between px-4 pt-3 pb-1">
         <div className="flex items-center gap-2">
@@ -85,6 +131,13 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
           <span className="text-xs font-semibold uppercase tracking-[0.2em] text-white/90">Dilation Lab</span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            onClick={() => setExpanded(false)}
+            className="rounded-md p-1.5 text-cyan-200 transition-colors hover:bg-white/10"
+            aria-label="Collapse Dilation Lab"
+          >
+            <ChevronDown size={14} />
+          </button>
           <button
             onClick={() => setPlaying((p) => !p)}
             className="rounded-md p-1.5 text-cyan-200 transition-colors hover:bg-white/10"
@@ -95,6 +148,7 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
           <button
             onClick={() => {
               setProbeTime(0);
+              setFarTime(0);
               setRefTimes({ earth: 0, jupiter: 0 });
             }}
             className="rounded-md p-1.5 text-cyan-200 transition-colors hover:bg-white/10"
@@ -121,11 +175,51 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
         ))}
       </div>
 
+      <section className="px-4 pb-2" aria-label="Physics presets">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[9px] font-semibold uppercase tracking-[0.16em] text-cyan-200">Physics Presets</span>
+          <span className="truncate text-[9px] text-slate-500">
+            {selectedPreset ? selectedPreset.classification : `Live body · ${body.name}`}
+          </span>
+        </div>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          <button
+            onClick={() => selectPreset(null)}
+            aria-pressed={!selectedPreset}
+            className={`rounded-full px-2 py-1 text-[9px] font-medium ${
+              !selectedPreset ? 'bg-cyan-400/20 text-cyan-100' : 'bg-white/5 text-slate-400 hover:bg-white/10'
+            }`}
+          >
+            Live body
+          </button>
+          {STAR_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              onClick={() => selectPreset(preset.id)}
+              aria-pressed={selectedPresetId === preset.id}
+              title={preset.classification}
+              className={`rounded-full px-2 py-1 text-[9px] font-medium ${
+                selectedPresetId === preset.id
+                  ? 'bg-cyan-400/20 text-cyan-100'
+                  : 'bg-white/5 text-slate-400 hover:bg-white/10'
+              }`}
+            >
+              {preset.name}
+            </button>
+          ))}
+        </div>
+        {selectedPreset && (
+          <p className="mt-1.5 text-[9px] leading-relaxed text-slate-500">
+            Preset telemetry is a point-mass Schwarzschild diagnostic; the displayed scene body does not change.
+          </p>
+        )}
+      </section>
+
       {/* clocks */}
       <div className="px-4 pb-2 space-y-1.5">
         <ClockRow
           icon={<Satellite size={13} className="text-cyan-300" />}
-          label={`Probe @ ${body.name} (${probeDistance.toFixed(1)} r)`}
+          label={`Probe @ ${physicsModelName} (${selectedPreset ? `${probeRadiusInSchwarzschild.toFixed(2)} rₛ` : `${probeDistance.toFixed(1)} r`})`}
           time={probeTime}
           factor={probeFactor}
         />
@@ -135,7 +229,7 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
             icon={<Clock size={13} className="text-emerald-300" />}
             label={rc.name}
             time={refTimes[rc.id] ?? 0}
-            factor={dilationFactor(rc.id === 'earth' ? 0.00887 : 2.82, rc.radiusM)}
+            factor={gravitationalTimeDilation(rc.massKg, rc.radiusM).factor}
           />
         ))}
       </div>
@@ -151,33 +245,49 @@ export default function DilationLab({ body, probeDistance, onProbeDistanceChange
             <Gauge size={10} /> Redshift z
           </div>
           <div className="font-mono text-xs text-fuchsia-100 tabular-nums mt-0.5">
-            {z === 0 ? '0' : z < 1e-6 ? z.toExponential(3) : z.toFixed(9)}
+            {z === 0 ? '0' : !Number.isFinite(z) ? '∞' : z < 1e-6 ? z.toExponential(3) : z.toFixed(9)}
           </div>
         </div>
       </div>
 
+      <HorizonTelemetryCard
+        massKg={physicsMassKg}
+        radiusM={physicsRadiusM}
+        probeRadiusM={probeRadiusM}
+        probeClockSeconds={probeTime}
+        farClockSeconds={farTime}
+      />
+
       {/* probe distance slider */}
       <div className="border-t border-white/10 px-4 py-3">
         <div className="flex items-center justify-between text-[10px] uppercase tracking-[0.15em] text-slate-500 mb-1.5">
-          <span>Probe Distance</span>
+          <span>{radiusSliderLabel}</span>
           <span className="font-mono text-cyan-300">
-            {probeDistance.toFixed(1)} r = {((body.radiusM * probeDistance) / 1000).toExponential(3)} km
+            {selectedPreset
+              ? `${probeRadiusInSchwarzschild.toFixed(2)} rₛ = ${(probeRadiusM / 1000).toExponential(3)} km`
+              : `${probeDistance.toFixed(1)} r = ${((body.radiusM * probeDistance) / 1000).toExponential(3)} km`}
           </span>
         </div>
         <input
           type="range"
-          min={1.2}
+          min={radiusSliderMin}
           max={60}
-          step={0.1}
-          value={probeDistance}
-          onChange={(e) => onProbeDistanceChange(parseFloat(e.target.value))}
+          step={selectedPreset ? 0.01 : 0.1}
+          value={radiusSliderValue}
+          onChange={(e) => selectedPreset
+            ? setProbeRadiusInSchwarzschild(Number(e.target.value))
+            : onProbeDistanceChange(Number(e.target.value))}
           className="w-full accent-cyan-400"
-          aria-label="Probe distance in body radii"
+          aria-label={selectedPreset ? 'Probe radius in Schwarzschild radii' : 'Probe distance in body radii'}
         />
         <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-          Drag outward to move the glowing probe away from {body.name}. Clocks tick faster the farther out it drifts.
+          {selectedPreset
+            ? 'Scrub through the Schwarzschild horizon to inspect the clamped regime and clock-rate warning.'
+            : `Drag outward to move the glowing probe away from ${body.name}. Clocks tick faster the farther out it drifts.`}
         </p>
       </div>
+      </div>
+      )}
     </div>
   );
 }
